@@ -17,7 +17,7 @@ NOTIFICATION_API_KEY = os.environ.get("REPORTAUDIT_NOTIFICATION_API_KEY", "")
 SMTP_PASSWORD = os.environ.get("REPORTAUDIT_SMTP_PASSWORD", "")
 
 RUTA_DB = os.path.join(os.path.dirname(__file__), "..", "reportes.db")
-NOMBRE_HTML_VALIDO = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.html")
+NOMBRE_BASE_VALIDO = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
 
 
 def cargar_configuracion(ruta_config):
@@ -40,7 +40,7 @@ def buscar_reportes_cliente(nombre_cliente, ruta_db=RUTA_DB):
 
 def convertir_a_pdf(nombre_archivo):
     """Convierte un reporte HTML a PDF validando el nombre y sin usar shell."""
-    if not NOMBRE_HTML_VALIDO.fullmatch(nombre_archivo):
+    if not nombre_archivo.endswith(".html") or not NOMBRE_BASE_VALIDO.fullmatch(nombre_archivo[:-5]):
         raise ValueError("Nombre de archivo no válido")
     salida = nombre_archivo + ".pdf"
     try:
