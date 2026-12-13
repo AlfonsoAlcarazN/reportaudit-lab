@@ -97,13 +97,13 @@ llegues a la parte correspondiente.
 8. **Borrar un secreto vs corregir el problema:** Borrar la línea del código solo oculta el secreto en la última versión, pero la credencial sigue visible para siempre en el historial de Git (`git log -p`). Corregir de verdad el problema exige sacar la credencial a variables de entorno / gestor de secretos **y rotarla** en el proveedor para invalidar la antigua.
 9. **Qué resuelve un VEX frente a «ignorar la alerta»:** Ignorar una alerta sin registro hace que nadie recuerde por qué se descartó o si sigue siendo segura en el futuro. Un documento VEX deja constancia formal, revisable y firmada de qué CVE no afecta, a qué componente exacto (`purl`), bajo qué justificación técnica (`vulnerable_code_not_in_execute_path`) y con qué evidencia de código (`app/servicio.py:64`, `debug=False` para `CVE-2024-34069` en `werkzeug@3.0.1`).
 10. **Qué comprueba el instalador de herramientas y qué no puede garantizar (caso Trivy 2026):** `scripts/instalar_herramientas.py` fija versiones concretas y verifica la suma SHA-256 del binario descargado frente al archivo `checksums.txt` oficial antes de ejecutarlo (detectando descargas corruptas o alteradas en tránsito). Sin embargo, como mostró el incidente de Trivy en 2026, si el atacante compromete la publicación oficial del proyecto, el `checksums.txt` publicado también correspondería al binario malicioso; por eso además se fijan versiones revisadas.
-11.
-12.
-13.
-14.
-15.
-16.
-17.
+11. **Por qué el código actual está limpio para Gitleaks y su historial no (y qué cierra el riesgo):** En la Parte M sacamos las credenciales a variables de entorno en un commit nuevo, pero el commit inicial `b356b4c` permanece intacto en el historial de Git (`git log -p`). Borrar la línea del código no sirve; lo único que cierra el riesgo es **rotar las credenciales en sus proveedores**.
+12. **Por qué no se exigió `pip-audit` desde la Parte G (idea de *ratchet*):** Si se hubiera exigido desde la Parte G, ningún PR habría podido fusionarse (ni siquiera el de Semgrep o Dependabot) hasta actualizar las dependencias en la Parte M. Con el principio de *ratchet* (trinquete), primero se limpia el sistema y después se cierra la puerta para no retroceder.
+13. **Diferencia entre alerta de Dependabot y check obligatorio `SCA - pip-audit`:** Dependabot monitoriza el grafo de dependencias, avisa en la pestaña *Security* y abre PRs de actualización, pero no bloquea un merge. `SCA - pip-audit` se ejecuta en cada PR y bloquea la fusión en `main` si el lockfile contiene vulnerabilidades conocidas.
+14. **Canal privado vs Issue público y papel de `SECURITY.md`:** Abrir un Issue público con detalles de una vulnerabilidad la expone a cualquier atacante antes de que exista parche. El canal privado permite al investigador avisar de forma confidencial al responsable. `SECURITY.md` publica ese canal, los plazos de respuesta (3 / 10 / 90 días), el *safe harbour* y el período de soporte (5 años hasta `2031-10-31`).
+15. **Qué demuestra `gh attestation verify` y por qué no basta con `SHA256SUMS`:** Demuestra criptográficamente (mediante firma Sigstore sin claves ligada a OIDC de GitHub) que el archivo salió exactamente de nuestro repositorio, nuestro workflow `.github/workflows/publicar-version.yml` y la etiqueta `v1.0.0`, y que no ha sido alterado. No demuestra que el código esté libre de fallos (eso lo garantizan los checks SAST/SCA y el SBOM). `SHA256SUMS` por sí solo no basta porque un atacante que sustituyera el `.tar.gz` también podría sustituir el archivo `SHA256SUMS`.
+16. **Scorecard da 0 en `Maintained`:** No es un problema de seguridad; simplemente refleja que el repositorio se creó hace menos de 90 días. Enseña que las métricas de madurez no son certificaciones absolutas y siempre deben interpretarse con contexto.
+17. **Comparación del expediente con la respuesta B5 de la Práctica 2:** Ahora existen de verdad el SBOM CycloneDX atestado, los informes SAST/SCA antes y después, el VEX, `SECURITY.md` con período de soporte, el canal privado de vulnerabilidades, la release firmada con Sigstore y la trazabilidad Issue→PR. Siguen sin existir la evaluación de riesgos documentada, la documentación técnica completa del Anexo VII, la declaración UE de conformidad y el marcado CE.
 
 ## Backlog del laboratorio (Issues)
 
@@ -115,10 +115,70 @@ llegues a la parte correspondiente.
 | #4 | Enable Dependabot alerts and security updates | PR #17 + cierre manual |
 | #5 | Remediate the findings of the security audit | PR #20 |
 | #6 | Upgrade the vulnerable dependencies | PR #21 |
-| #7 | Publish the audit log and the before/after evidence | |
-| #8 | Detect ReportAudit credentials in the whole Git history | |
-| #9 | Make SCA and secret scanning required checks on main | |
-| #10 | Publish a security policy and a private vulnerability reporting channel | |
-| #11 | Release v1.0.0 with an SBOM and signed provenance | |
-| #12 | Measure supply-chain maturity with OpenSSF Scorecard | |
-| #13 | Build the CRA evidence index | |
+| #7 | Publish the audit log and the before/after evidence | PR #22 |
+| #8 | Detect ReportAudit credentials in the whole Git history | PR #23 |
+| #9 | Make SCA and secret scanning required checks on main | PR #24 + PR #25 (draft cerrado) + cierre manual |
+| #10 | Publish a security policy and a private vulnerability reporting channel | PR #26 + borrador GHSA-7vjm-xgj6-3f3q + cierre manual |
+| #11 | Release v1.0.0 with an SBOM and signed provenance | Tag `v1.0.0` + PR #27 + cierre manual |
+| #12 | Measure supply-chain maturity with OpenSSF Scorecard | PR #28 |
+| #13 | Build the CRA evidence index | PR de Parte T (`docs/expediente-evidencias`) |
+
+---
+
+## Bloque final — Publicar y demostrar (Partes O–T)
+
+### O. Secretos en el historial (Gitleaks)
+
+| Escaneo | Comando | N.º de hallazgos | Commit(s) donde aparecen |
+|---|---|---|---|
+| Código actual, reglas por defecto | `gitleaks dir app` | 0 | Ninguno |
+| Historial, reglas por defecto | `gitleaks git .` | 1 (`NOTIFICATION_API_KEY`, `generic-api-key`) | `b356b4c` |
+| Historial, con regla propia | `gitleaks git . -c .gitleaks.toml` | 2 (`NOTIFICATION_API_KEY` y `SMTP_PASSWORD`, `reportaudit-hardcoded-credential`) | `b356b4c` |
+| Historial, tras `.gitleaksignore` | `gitleaks git . -c .gitleaks.toml` | 0 (ambos en baseline) | `b356b4c` (ignorados tras rotación) |
+
+**Respuesta:** En la Parte M se movieron las credenciales a variables de entorno en un commit nuevo (`fix/auditoria-seguridad`), por eso el código actual (`dir app`) está limpio; sin embargo, el commit inicial `b356b4c` sigue existiendo para siempre en el historial de Git (`git log -p`). Borrar la línea del código **no** cierra el riesgo; la única medida que lo cierra de verdad es **rotar las credenciales en sus proveedores** para que las del historial dejen de servir. Además, registrar un hallazgo en `.gitleaksignore` solo excluye ese *Fingerprint* concreto ya rotado (commit, archivo, regla y línea) manteniendo la regla activa frente a cualquier secreto nuevo, mientras que desactivar la regla dejaría de proteger ante futuras filtraciones.
+
+### P. Puertas obligatorias en main
+
+| Check | ¿Exigido en main? | Resultado en el PR de prueba (test/puerta-sca) |
+|---|---|---|
+| SAST - SonarQube Cloud | Sí | Verde (44s) |
+| SAST - CodeQL | Sí | Verde (34s) |
+| SCA - pip-audit | Sí | Rojo (15s, `flask 3.0.0` + `werkzeug 3.0.1`, 15 vulnerabilidades) |
+| Secretos - Gitleaks | Sí | Verde (6s) |
+
+### Q. Divulgación coordinada (simulacro)
+
+- Informe recibido de (usuario de GitHub): `sgtoartilleria`
+- Identificador del borrador de aviso (GHSA-…): `GHSA-7vjm-xgj6-3f3q` (estado: `triage`/`draft`, sin publicar)
+- Severidad y vector CVSS: high (7.5) `CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N`
+- CWE: CWE-89
+- Versiones afectadas / versión corregida: `< 1.0.0` / `1.0.0`
+
+### R. Versión 1.0.0 verificable
+
+| Comprobación | Comando | Resultado |
+|---|---|---|
+| Huellas SHA-256 | `sha256sum -c SHA256SUMS` | `reportaudit-1.0.0.tar.gz: OK`, `reportaudit-sbom.cdx.json: OK` |
+| Procedencia (SLSA) | `gh attestation verify reportaudit-1.0.0.tar.gz --repo AlfonsoAlcarazN/reportaudit-lab` | `Verification succeeded!` (exit 0, workflow `.github/workflows/publicar-version.yml`, tag `v1.0.0`) |
+| SBOM atestado | `gh attestation verify reportaudit-1.0.0.tar.gz --repo AlfonsoAlcarazN/reportaudit-lab --predicate-type https://cyclonedx.org/bom` | `Verification succeeded!` (exit 0, CycloneDX SBOM vinculado) |
+| Archivo alterado | `gh attestation verify alterado.tar.gz --repo AlfonsoAlcarazN/reportaudit-lab` | Error `HTTP 404: Not Found` (hash `4c8c288a...` distinto de `9ba11448...`) |
+
+### S. Madurez (OpenSSF Scorecard)
+
+| Check | Puntuación (0–10) | Qué la explica |
+|---|---|---|
+| Puntuación global | 7.0 / 10 | Media ponderada de las prácticas detectadas en el repositorio |
+| `Maintained` | 0 | El repositorio tiene menos de 90 días de antigüedad (no indica inseguridad) |
+| `Pinned-Dependencies` | 0 | Las acciones de los workflows usan etiquetas (`@v6`, `@v7`) en vez de hashes de commit |
+| `License` | 0 | No hay archivo `LICENSE` en el repositorio |
+| `CII-Best-Practices` | 0 | El proyecto no tiene insignia OpenSSF Best Practices |
+| `Fuzzing` | 0 | No hay pruebas de *fuzzing* configuradas (`Branch-Protection` sale `-1` por usar reglas clásicas) |
+
+### T. Expediente de evidencias
+
+Ver `docs/cra/expediente-evidencias.md`.
+
+Compara el expediente con tu respuesta B5 de la Práctica 2: ¿qué evidencia imaginaste que ahora existe de verdad, y cuál sigue sin existir?
+- **Ya existe de verdad:** SBOM CycloneDX exportado y atestado, escaneos SAST/SCA reproducibles en cada PR, política de seguridad `SECURITY.md` con período de soporte de 5 años, canal privado de divulgación, release `v1.0.0` con huellas SHA-256 y procedencia firmada con Sigstore, y trazabilidad completa Issue → PR → main.
+- **Sigue sin existir:** evaluación formal de riesgos, documentación técnica completa del Anexo VII, declaración UE de conformidad y marcado CE.
